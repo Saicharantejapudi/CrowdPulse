@@ -1,0 +1,481 @@
+\documentclass[conference, a4paper]{IEEEtran}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Explainable Multi-Agent Spatial Crowd Density Estimation and Bottleneck Alerting Using Classical Visual Descriptors}
+
+\author{
+\IEEEauthorblockN{Pudi Sai Charan Teja}
+\IEEEauthorblockA{\textit{School of Computer Science and Engineering}\\
+\textit{Lovely Professional University}\\
+Phagwara, Punjab, India\\
+pudisaicharanteja@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Sudden pedestrian crowding in rail terminals, public walkways, and shared industrial floors demands early bottleneck detection. Deep convolutional counting networks predict continuous density maps. However, these models require graphics accelerators, obscure localized spatial risk inside a scene, and offer no feature audit when safety alarms fire. This paper evaluates an explainable, multi-agent spatial crowd monitoring framework built for central processing units using classical visual features. Each surveillance frame from ShanghaiTech Part B (716 images, 88,272 head annotations) is divided into a 3 by 3 spatial grid. Under strict image-level splits, this grid produces 3,600 training patches and 2,844 hold-out test patches. From every cell, the extractor computes 31 descriptors across Histogram of Oriented Gradients, Canny edge ratios, uniform Local Binary Patterns, intensity moments, and normalized grid coordinates. An augmentation operator then expands each vector to 39 spatial interaction terms. Five regression baselines are tested beside a weighted ensemble that combines Random Forest, Poisson-loss Histogram Gradient Boosting, and log-transformed Random Forest estimators. On unmodified benchmark splits, the ensemble attains a mean absolute error of 6.010 heads per zone, coefficient of determination of 0.754, and 93.9 percent critical recall. Aligning annotation scale to match upscaled frames confirms that visual features alone reach a coefficient of determination of 0.713. Under coordinate alignment, ensemble root mean squared error falls to 13.919 while multi-agent adjacency rules flag corridor blockages at 87.2 percent precision.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Crowd density estimation, edge surveillance, explainable artificial intelligence, multi-agent systems, Poisson gradient boosting, spatial feature engineering, TreeSHAP.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Dense pedestrian buildup in railway concourses, festival grounds, and logistics corridors can escalate into fatal crowd compression within minutes \cite{helbing2000panic}. Early warnings give safety staff critical minutes to open relief exits or slow incoming foot traffic. Mobile service robots crossing populated hallways require localized density awareness so motion planners can reduce velocity and steer clear of congested doorways \cite{chen2017socially}.
+
+Over the past decade, single-image crowd counting shifted heavily toward deep Convolutional Neural Networks (CNNs) predicting pixel-level density maps \cite{zhang2016mcnn, sindagi2018survey}. Architectures including the Multi-Column CNN (MCNN) \cite{zhang2016mcnn}, Switching CNN \cite{sam2017switch}, and Dilated Convolutional Networks (CSRNet) \cite{li2018csrnet} achieve strong whole-image accuracy. Edge cameras face three practical limits with these deep networks. Deep backbones demand discrete Graphics Processing Units (GPUs) with high thermal and memory budgets absent on Central Processing Unit (CPU) nodes. Global frame counts also mask localized risk: sixty pedestrians spread across a wide concourse pose minor danger, whereas sixty pedestrians packed at one turnstile pose an immediate hazard. Deep regressors act as black boxes as well, giving supervisors zero physical feature auditability when alarms fire.
+
+This study tests whether classical visual features paired with count-calibrated tree ensembles, game-theoretic attributions, and graph coordination deliver reliable alerts on CPUs. The pipeline partitions frames into nine zones and extracts 31 descriptors expanded into 39 interaction features. To handle heavy zero inflation and upper count skewness, a Voting Regressor blends Random Forest bagging with Poisson-loss Histogram Gradient Boosting and log-transformed target regression. Predictions map into three safety tiers, TreeSHAP audits feature drivers, and an adjacency broker escalates connected bottlenecks.
+
+Auditing the processed corpus uncovered a two-fold resolution mismatch between upscaled $1536 \times 2048$ frames and native $768 \times 1024$ head annotations. Evaluating both the unmodified archive split and a scale-aligned protocol separates true visual signal from boundary artifacts.
+
+The contributions are fourfold:
+\begin{enumerate}
+    \item A leakage-free 39-feature tabular pipeline fusing Histogram of Oriented Gradients (HOG), Canny edge ratios, uniform Local Binary Patterns (LBP), intensity moments, and spatial perspective terms over $3 \times 3$ grids.
+    \item A five-fold image-grouped cross-validation (CV) and hold-out benchmark across linear, kernel, tree-bagging, and Poisson-boosting models.
+    \item A coordinate-alignment sensitivity and modality ablation study proving visual features recover $R^2 = 0.713$ when points match frame scale.
+    \item Integration of TreeSHAP explanations with a spatial multi-agent broker flagging adjacent multi-zone blockages.
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{Classical Feature Regression}
+Prior to deep networks, crowd monitoring mapped geometric and texture cues to counts via regression \cite{chan2008privacy, lempitsky2010learning}. Chan et al. \cite{chan2008privacy} regressed motion-segment perimeter and edge counts via Gaussian processes to protect pedestrian privacy. Lempitsky and Zisserman \cite{lempitsky2010learning} posed counting as spatial density estimation over local SIFT features. Chen et al. \cite{chen2012feature} introduced multi-output ridge regression across partitioned image cells, while Idrees et al. \cite{idrees2013multisource} merged Fourier texture analysis, head detections, and SIFT keypoints in dense crowds. Loy et al. \cite{loy2013crowd} compared these feature extractors under unified protocols. Core vision cues draw on Dalal and Triggs \cite{dalal2005hog} for HOG human silhouettes, Canny \cite{canny1986edge} for dual-hysteresis edges, and Ojala et al. \cite{ojala2002lbp} for rotation-invariant uniform LBP textures.
+
+\subsection{Deep Density Networks and Edge Trade-Offs}
+Convolutional networks replaced handcrafted features by learning pixel mappings end-to-end. Zhang et al. \cite{zhang2015cross} applied cross-scene CNN adaptation, and Zhang et al. \cite{zhang2016mcnn} released ShanghaiTech alongside MCNN using three receptive-field branches. Sam et al. \cite{sam2017switch} switched patches across density-specialized CNN sub-networks, and Li et al. \cite{li2018csrnet} stacked dilated convolutions in CSRNet to reach $10.6$ Mean Absolute Error (MAE) on Part B. Surveys by Sindagi and Patel \cite{sindagi2018survey} trace steady accuracy gains bought with heavy GPU parameters. Our objective targets CPU nodes requiring zone localization and instant explainability.
+
+\subsection{Explainable AI and Multi-Agent Coordination}
+Automated safety warnings demand interpretable evidence \cite{ribeiro2016lime}. Ribeiro et al. \cite{ribeiro2016lime} introduced local surrogate perturbations, and Lundberg and Lee \cite{lundberg2017shap} grounded attribution in cooperative Shapley values via SHapley Additive exPlanations (SHAP). Lundberg et al. \cite{lundberg2020treeshap} derived TreeSHAP for exact polynomial-time explanations over tree ensembles. Meanwhile, multi-agent theory \cite{wooldridge2009mas} coordinates decentralized sensors over graphs, informing socially aware robot navigation \cite{chen2017socially}. Combining TreeSHAP with spatial agent graphs links patch transparency to facility-wide blockage detection.
+
+\section{Dataset and Preprocessing Methodology}
+
+\subsection{Corpus Scope and Leakage-Free Grid Partitioning}
+Experiments use ShanghaiTech Part B \cite{zhang2016mcnn}, containing 716 outdoor Shanghai street surveillance frames spanning 9 to 576 pedestrians. The benchmark split places 400 frames (49,151 heads, mean $122.88$) in training and 316 frames (39,121 heads, mean $123.80$) in hold-out testing, totaling 88,272 annotations. Every frame in the archive measures $H = 1536$ by $W = 2048$ pixels.
+
+Each frame $I \in \mathbb{R}^{H \times W \times 3}$ splits into an $R \times C$ grid ($R = 3$, $C = 3$) yielding nine zones $Z_{r,c}$ ($r, c \in \{0, 1, 2\}$) with step sizes $h_s = H / R$ and $w_s = W / C$. Cell bounds assign $Z_{r,c}$ to rows $[\lfloor r h_s \rceil, \lfloor (r+1) h_s \rceil)$ and columns $[\lfloor c w_s \rceil, \lfloor (c+1) w_s \rceil)$, clamping edge remainders to $H$ and $W$. Slicing yields 3,600 training patches and 2,844 test patches (6,444 samples, zero nulls). All nine patches from any image remain locked to one split, and five-fold CV groups strictly by image identifier to prevent spatial background leakage.
+
+\subsection{Coordinate-Scale Audit and Resolution Alignment}
+MATLAB annotation structures provide pedestrian head points $\mathcal{A} = \{(x_k, y_k)\}_{k=1}^{K}$, mapped to zone indices and ground-truth counts $y_{r,c}$ via:
+\begin{align}
+r_k &= \min\!\left(\left\lfloor \frac{y_k}{h_s} \right\rfloor, R - 1\right), \label{eq:rk} \\
+c_k &= \min\!\left(\left\lfloor \frac{x_k}{w_s} \right\rfloor, C - 1\right), \label{eq:ck} \\
+y_{r,c} &= \sum_{k=1}^{K} \mathbb{I}\!\left(r_k = r \;\land\; c_k = c\right), \label{eq:zone_sum}
+\end{align}
+where $\mathbb{I}(\cdot)$ is the indicator function.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{assets/fig1_spatial_distribution.png}
+\caption{Hold-out ground-truth distribution ($N = 2,844$ patches): (a) unscaled mean counts with empty Row 2 and Column 2 cells; (b) two-fold scale-aligned counts matching $1536 \times 2048$ geometry; (c) log-scale patch histograms across Yellow ($\tau_Y = 10$) and Red ($\tau_R = 25$) tiers.}
+\label{fig:spatial_dist}
+\end{figure*}
+
+Inspecting point bounds exposed a resolution offset. Although processed frames measure $1536 \times 2048$ pixels, original ground-truth coordinates remain in the native $768 \times 1024$ domain ($\max x_k = 1023.33$, $\max y_k = 764.03$). Dividing unscaled points by $h_s = 512.0$ and $w_s = 682.67$ restricts all annotations to $r_k \le 1$ and $c_k \le 1$. Fig.~\ref{fig:spatial_dist}(a) shows zero heads across Row 2 and Column 2, inflating empty test zones to $64.70\%$ ($1,840$ of $2,844$) while crowding a mean of $83.8$ heads into $Z_{0,0}$.
+
+Because visual descriptors come from actual $1536 \times 2048$ pixel crops, a controlled scale-aligned sensitivity protocol scales $(x_k, y_k)$ by $2.0$ before applying (\ref{eq:rk})--(\ref{eq:ck}). As Fig.~\ref{fig:spatial_dist}(b) and (c) display, alignment distributes counts into Row 1 (mean $4.85$) and Row 2 (mean $0.89$), cutting empty test cells to $20.85\%$ ($593$ patches).
+
+\subsection{Visual Descriptors and Feature Augmentation}
+Each zone converts to grayscale and resizes via area interpolation to $G \in \mathbb{R}^{256 \times 256}$, yielding 31 base descriptors plus eight engineered interaction terms (Table~\ref{tab:schema}).
+
+\begin{table}[t]
+\centering
+\caption{39-Dimensional Visual and Augmented Feature Schema}
+\label{tab:schema}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l c X@{}}
+\toprule
+\textbf{Feature Group} & \textbf{Dims} & \textbf{Physical Definition and Parameters} \\
+\midrule
+HOG Gradients \cite{dalal2005hog} & 10 & 8 unsigned bins ($0^\circ$ to $180^\circ$, $16 \times 16$ cells, $1 \times 1$ block), mean $\mu_{\text{HOG}}$, std. dev. $\sigma_{\text{HOG}}$. \\
+Canny \& Sobel \cite{canny1986edge} & 2 & Edge pixel ratio $\rho_{\text{edge}}$ ($T_1=30, T_2=70$), mean $3 \times 3$ Sobel magnitude $\mu_{\text{eg}}$ on edges. \\
+Uniform LBP \cite{ojala2002lbp} & 12 & 10 uniform pattern bins ($P=8, R_p=1$), entropy $\mathcal{H}_{\text{LBP}}$, energy $\mathcal{E}_{\text{LBP}}$. \\
+Intensity Stats & 5 & Mean $\mu_{\text{int}}$, std. dev. $\sigma_{\text{int}}$, variance $\sigma_{\text{int}}^2$, skewness $\gamma_1$, kurtosis $\gamma_2$. \\
+Spatial Coords & 2 & Normalized indices $\tilde{r} = r/2$, $\tilde{c} = c/2 \in \{0.0, 0.5, 1.0\}$. \\
+Augmented Terms & 8 & Depth products ($\tilde{r}\rho_{\text{edge}}$, $\tilde{r}\mu_{\text{HOG}}$, $\tilde{r}\mathcal{H}_{\text{LBP}}$), center offset, edge-contrast, HOG-edge, entropy-energy, and intensity ratios. \\
+\midrule
+\textbf{Total Vector} & \textbf{39} & \textbf{Augmented representation $\mathbf{x}_{\text{aug}} \in \mathbb{R}^{39}$} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cell-averaged HOG \cite{dalal2005hog} pools eight orientation bins across $16 \times 16$ cells with cross-bin mean and standard deviation. Canny edges $E(u, v) \in \{0, 1\}$ \cite{canny1986edge} with Sobel magnitudes $M(u, v)$ produce normalized edge density $\rho_{\text{edge}}$ and active edge gradient $\mu_{\text{eg}}$:
+\begin{align}
+\rho_{\text{edge}} &= \frac{1}{256^2} \sum_{u=1}^{256} \sum_{v=1}^{256} E(u, v), \label{eq:rho_edge} \\
+\mu_{\text{eg}} &= \frac{\sum_{u,v} M(u, v) E(u, v)}{\max\!\left(1, \sum_{u,v} E(u, v)\right)}. \label{eq:mu_eg}
+\end{align}
+Uniform LBP ($P = 8, R_p = 1$) \cite{ojala2002lbp} builds ten normalized bins $p_b$ plus Shannon entropy $\mathcal{H}_{\text{LBP}} = -\sum_{b=0}^{9} p_b \ln(p_b + 10^{-12})$ and energy $\mathcal{E}_{\text{LBP}} = \sum_{b=0}^{9} p_b^2$. Five intensity moments normalize lighting spread, and grid coordinates $(\tilde{r}, \tilde{c}) = (r/2, c/2)$ capture vertical perspective. Eight augmented interaction terms ($\delta = 10^{-4}$) add $\tilde{r}\rho_{\text{edge}}$, $\tilde{r}\mu_{\text{HOG}}$, $\tilde{r}\mathcal{H}_{\text{LBP}}$, Euclidean center distance $\sqrt{(\tilde{r}-0.5)^2 + (\tilde{c}-0.5)^2}$, edge-intensity ratio $\rho_{\text{edge}} / (\sigma_{\text{int}} + \delta)$, HOG-edge synergy $\mu_{\text{HOG}} \rho_{\text{edge}}$, entropy-energy ratio $\mathcal{H}_{\text{LBP}} / (\mathcal{E}_{\text{LBP}} + \delta)$, and brightness spread $\sigma_{\text{int}} / (\mu_{\text{int}} + \delta)$. Standard scaling fits strictly inside training folds.
+
+\section{Proposed Methodology and Mathematical Formulation}
+
+\subsection{Supervised Count Regression and Ensemble Design}
+Given standardized input $\mathbf{z}_i \in \mathbb{R}^{39}$ and count $y_i \ge 0$, Scikit-learn pipelines \cite{pedregosa2011scikit} clip estimates to $\hat{y}_i = \max(0, f(\mathbf{z}_i))$. Five regressors are benchmarked:
+\begin{enumerate}
+    \item \emph{Ridge Regression} \cite{hoerl1970ridge}: Minimizes $L_2$-penalized squared residuals:
+    \begin{equation}
+    \min_{\mathbf{w}} \frac{1}{N}\sum_{i=1}^{N} \left(y_i - \mathbf{w}^\top \mathbf{z}_i\right)^2 + \alpha \|\mathbf{w}\|_2^2.
+    \label{eq:ridge}
+    \end{equation}
+    \item \emph{Support Vector Regression (SVR)} \cite{smola2004svr}: Uses a Radial Basis Function (RBF) kernel $K(\mathbf{z}_i, \mathbf{z}_j) = \exp(-\gamma \|\mathbf{z}_i - \mathbf{z}_j\|_2^2)$ inside an $\epsilon$-insensitive margin.
+    \item \emph{Random Forest Regressor (RF)} \cite{breiman2001rf}: Averages $B$ bootstrap decision trees $\hat{y}_{\text{RF}}(\mathbf{z}) = B^{-1}\sum_{b=1}^{B} T_b(\mathbf{z})$.
+    \item \emph{Poisson Histogram Gradient Boosting (HGB-Poisson)} \cite{friedman2001gbm, ke2017lightgbm}: Discretizes inputs into 256 bins and fits additive log-linked trees $\hat{y} = \exp(F_M(\mathbf{z}))$ to minimize half Poisson deviance loss for skewed count tails:
+    \begin{equation}
+    L_{\text{Poi}}(y, \hat{y}) = y \ln\!\left(\frac{y}{\hat{y}}\right) - (y - \hat{y}).
+    \label{eq:poisson}
+    \end{equation}
+    \item \emph{Log-Transformed RF (RF-Log1p)}: Fits trees on $\ln(1 + y)$ and inverts via $\hat{y}_{\text{log}} = \exp(T_{\text{log}}(\mathbf{z})) - 1$.
+\end{enumerate}
+
+The Voting Regressor blends bagging variance stability with Poisson count accuracy using fixed weights $(w_1, w_2, w_3) = (0.25, 0.55, 0.20)$:
+\begin{equation}
+\hat{y}_{\text{ens}}(\mathbf{z}) = w_1 \hat{y}_{\text{RF}}(\mathbf{z}) + w_2 \hat{y}_{\text{HGB-Poi}}(\mathbf{z}) + w_3 \hat{y}_{\text{log}}(\mathbf{z}).
+\label{eq:voting}
+\end{equation}
+
+\subsection{Risk Discretization and TreeSHAP Attribution}
+Continuous predictions map to operational safety tiers via cutoffs $\tau_Y = 10$ and $\tau_R = 25$ persons per zone:
+\begin{equation}
+\text{Tier}(\hat{y}_{r,c}) =
+\begin{cases}
+\text{Green (Nominal)}, & \hat{y}_{r,c} < \tau_Y, \\
+\text{Yellow (Caution)}, & \tau_Y \le \hat{y}_{r,c} < \tau_R, \\
+\text{Red (Critical)}, & \hat{y}_{r,c} \ge \tau_R.
+\end{cases}
+\label{eq:risk_tier}
+\end{equation}
+TreeSHAP \cite{lundberg2017shap, lundberg2020treeshap} extracts exact Shapley attributions $\phi_j(\mathbf{z})$ over the RF estimator:
+\begin{equation}
+\phi_j(\mathbf{z}) = \sum_{S \subseteq F \setminus \{j\}} \frac{|S|!\,(|F| - |S| - 1)!}{|F|!} \left[ f_z(S \cup \{j\}) - f_z(S) \right],
+\label{eq:shap}
+\end{equation}
+satisfying $\hat{y}_{\text{RF}}(\mathbf{z}) = \phi_0 + \sum_{j=1}^{39} \phi_j(\mathbf{z})$ relative to baseline $\phi_0$.
+
+\subsection{Multi-Agent Spatial Coordination}
+Each cell $Z_{r,c}$ acts as a Zone Agent over spatial adjacency graph $G = (V, E)$ ($|V| = 9$) \cite{wooldridge2009mas}:
+\begin{equation}
+E = \left\{(u, v) \mid \max(|r_u - r_v|, |c_u - c_v|) = 1\right\},
+\label{eq:graph}
+\end{equation}
+representing eight-neighbor Moore adjacency (compared against orthogonal four-neighbor edges). Algorithm~\ref{alg:coordinator} escalates any adjacent Red pair to critical bottleneck status and identifies the lowest-count safe bypass neighbor $w^*$.
+
+\begin{algorithm}[t]
+\caption{Multi-Agent Spatial Adjacency Bottleneck Escalation}
+\label{alg:coordinator}
+\footnotesize
+\begin{algorithmic}[1]
+\REQUIRE Patch vectors $\{\mathbf{x}_{r,c}\}_{r,c=0}^2$, regressor $\mathcal{M}$, cutoffs $\tau_Y = 10, \tau_R = 25$, graph $G = (V, E)$
+\ENSURE System status $\mathcal{L}$, critical pairs $\mathcal{P}_{\text{crit}}$, diversion plan $\mathcal{D}$
+\STATE $\mathcal{C}_{\text{red}} \gets \emptyset$, $\mathcal{C}_{\text{yel}} \gets \emptyset$, $\mathcal{P}_{\text{crit}} \gets \emptyset$, $\mathcal{D} \gets \emptyset$
+\FORALL{$u = (r, c) \in V$}
+    \STATE $\hat{y}_u \gets \max(0, \mathcal{M}(\mathbf{x}_u))$; assign $\text{Tier}_u$ via (\ref{eq:risk_tier})
+    \IF{$\text{Tier}_u = \text{Red}$} \STATE $\mathcal{C}_{\text{red}} \gets \mathcal{C}_{\text{red}} \cup \{u\}$
+    \ELSIF{$\text{Tier}_u = \text{Yellow}$} \STATE $\mathcal{C}_{\text{yel}} \gets \mathcal{C}_{\text{yel}} \cup \{u\}$ \ENDIF
+\ENDFOR
+\FORALL{$(u, v) \in \mathcal{C}_{\text{red}} \times \mathcal{C}_{\text{red}}$ with $u < v$ and $(u, v) \in E$}
+    \STATE $\mathcal{P}_{\text{crit}} \gets \mathcal{P}_{\text{crit}} \cup \{(u, v)\}$
+\ENDFOR
+\IF{$|\mathcal{P}_{\text{crit}}| > 0$}
+    \STATE $\mathcal{L} \gets \text{CRITICAL COORDINATED BOTTLENECK}$
+    \FORALL{$(u, v) \in \mathcal{P}_{\text{crit}}$}
+        \STATE $\mathcal{N}_{\text{safe}} \gets \{w \in \mathcal{N}_G(u) \cup \mathcal{N}_G(v) \mid w \notin \mathcal{C}_{\text{red}}\}$
+        \IF{$\mathcal{N}_{\text{safe}} \ne \emptyset$}
+            \STATE $w^* \gets \arg\min_{w \in \mathcal{N}_{\text{safe}}} \hat{y}_w$; add relief route $w^*$ to $\mathcal{D}$
+        \ELSE
+            \STATE Add upstream gate throttling directive to $\mathcal{D}$
+        \ENDIF
+    \ENDFOR
+\ELSIF{$|\mathcal{C}_{\text{red}}| > 0$} \STATE $\mathcal{L} \gets \text{LOCALIZED CONGESTION CAUTION}$
+\ELSIF{$|\mathcal{C}_{\text{yel}}| > 0$} \STATE $\mathcal{L} \gets \text{ELEVATED TRAFFIC MONITORING}$
+\ELSE \STATE $\mathcal{L} \gets \text{NORMAL FLOW}$ \ENDIF
+\RETURN $\mathcal{L}, \mathcal{P}_{\text{crit}}, \mathcal{D}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experimental Setup and Evaluation Protocol}
+
+\subsection{Splits and Hyperparameters}
+Models train on the 3,600-patch split (400 images) and test on 2,844 hold-out patches (316 images). Five-fold image-grouped CV tracks fold mean and standard deviation (SD). Fixed hyperparameters (seed 42) span Ridge ($\alpha = 10.0$), SVR-RBF ($C = 20.0$, $\epsilon = 1.0$), RF (150 trees, max depth 15, min split 3), HGB (250 iterations, max depth 10, $\eta = 0.05$, squared error and Poisson loss), and RF-Log1p (100 trees, max depth 14). All timings run on one multi-core CPU workstation without GPU acceleration.
+
+\subsection{Evaluation Metrics}
+Regression metrics cover MAE, Root Mean Squared Error (RMSE), Coefficient of Determination ($R^2$), Spearman rank correlation ($\rho_S$), Mean Balanced Relative Error (MBRE), and $\text{PRED}(0.20)$ (share of patches with Balanced Relative Error $\text{BRE}_i \le 0.20$):
+\begin{align}
+\text{MAE} &= \frac{1}{N}\sum_{i=1}^{N} |y_i - \hat{y}_i|, \label{eq:mae} \\
+\text{RMSE} &= \sqrt{\frac{1}{N}\sum_{i=1}^{N} (y_i - \hat{y}_i)^2}, \label{eq:rmse} \\
+\text{BRE}_i &= \frac{|y_i - \hat{y}_i|}{\min(y_i, \hat{y}_i) + 1}. \label{eq:bre}
+\end{align}
+Summing nine zone counts yields Whole-Frame MAE across 316 test frames. Categorical accuracy, Macro F1-score, class precision, and Red-tier recall evaluate safety classification. Frame-level coordination measures critical escalation accuracy against true adjacent Red pairs.
+
+\section{Experimental Results and Discussion}
+
+\subsection{Cross-Validation Stability and Regression Benchmarks}
+Table~\ref{tab:bench_unscaled} summarizes unmodified benchmark performance across 2,844 hold-out patches. Ridge underfits non-linear counts ($13.069$ MAE, $R^2 = 0.479$). RBF SVR lowers MAE to $7.350$ but retains high RMSE ($24.156$). Shifting boosting from squared error (HGB-SqErr, MAE $6.858$) to Poisson deviance (HGB-Poisson) cuts MAE to $6.041$ and lifts $\text{PRED}(0.20)$ from $43.0\%$ to $65.5\%$. Combining Poisson boosting with RF and RF-Log1p in the 39-feature Voting Ensemble achieves the top CV stability ($6.154 \pm 0.334$), lowest RMSE ($18.656$), highest $R^2$ ($0.754$), and $94.73\%$ classification accuracy.
+
+\begin{table*}[t]
+\centering
+\caption{Five-Fold Group Cross-Validation and Hold-Out Test Benchmark on Unscaled Split ($N = 2,844$ Test Patches)}
+\label{tab:bench_unscaled}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccccc@{}}
+\toprule
+\textbf{Model Architecture} & \textbf{CV MAE (SD)} & \textbf{Test MAE} & \textbf{Test RMSE} & \textbf{Test $\mathbf{R^2}$} & \textbf{Spearman $\rho_S$} & \textbf{MBRE / PRED(0.20)} & \textbf{Frame MAE} & \textbf{Acc. / Macro F1} \\
+\midrule
+Ridge (31D Core) & 13.877 (0.486) & 13.620 & 28.301 & 0.434 & 0.751 & 5.226 / 36.4\% & 65.07 & 67.62\% / 0.522 \\
+Ridge (39D Aug.) & 13.026 (0.282) & 13.069 & 27.140 & 0.479 & 0.672 & 5.302 / 36.0\% & 62.43 & 70.32\% / 0.540 \\
+SVR-RBF (31D Core) & 8.354 (0.564) & 7.995 & 25.632 & 0.535 & 0.751 & 1.083 / 41.0\% & 52.39 & 92.23\% / 0.769 \\
+SVR-RBF (39D Aug.) & 7.636 (0.463) & 7.350 & 24.156 & 0.587 & 0.740 & 0.866 / 39.7\% & 50.91 & 94.41\% / 0.798 \\
+Random Forest (31D Core) & 6.692 (0.435) & 6.531 & 19.679 & 0.726 & 0.897 & 0.427 / 64.1\% & 47.30 & 94.48\% / 0.768 \\
+Random Forest (39D Aug.) & 6.599 (0.407) & 6.548 & 19.752 & 0.724 & 0.896 & 0.427 / 64.4\% & 47.29 & 94.41\% / 0.762 \\
+HistGB-SqErr (39D Aug.) & 7.091 (0.287) & 6.858 & 19.346 & 0.735 & 0.739 & 0.854 / 43.0\% & 45.19 & 93.78\% / 0.761 \\
+HistGB-Poisson (39D Aug.) & 6.216 (0.402) & 6.041 & 18.812 & 0.750 & 0.824 & 0.356 / \textbf{65.5\%} & 43.82 & 94.62\% / 0.786 \\
+RF-Log1p (39D Aug.) & 6.409 (0.395) & 6.176 & 19.997 & 0.717 & \textbf{0.905} & \textbf{0.355} / 64.3\% & 46.50 & 94.51\% / \textbf{0.788} \\
+Voting Ensemble (31D Core) & 6.226 (0.430) & \textbf{5.984} & 18.933 & 0.747 & 0.824 & 0.359 / 65.2\% & \textbf{43.32} & 94.62\% / 0.783 \\
+\textbf{Voting Ensemble (39D Aug.)} & \textbf{6.154 (0.334)} & 6.010 & \textbf{18.656} & \textbf{0.754} & 0.824 & 0.361 / 65.3\% & 43.78 & \textbf{94.73\%} / 0.783 \\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+Under scale-aligned two-fold coordinates (Table~\ref{tab:bench_aligned}, Fig.~\ref{fig:benchmark}), Voting Ensemble RMSE drops $25.4\%$ from $18.656$ to $13.919$, MAE falls to $5.584$, $\rho_S$ climbs to $0.914$, and whole-frame MAE shrinks from $43.78$ to $35.21$ (RMSE $55.37$). Against published ShanghaiTech Part B full-frame references \cite{zhang2016mcnn, sam2017switch, li2018csrnet}, LBP ridge regression scored $59.1$ MAE ($81.7$ RMSE), cross-scene CNN reached $32.0$ MAE ($49.8$ RMSE), MCNN reached $26.4$ MAE ($41.3$ RMSE), Switching CNN reached $21.6$ MAE ($33.4$ RMSE), and GPU-bound CSRNet reached $10.6$ MAE ($16.0$ RMSE). The proposed CPU pipeline cuts classical LBP error by $40.4\%$ while providing localized zone resolution.
+
+\begin{table}[t]
+\centering
+\caption{Model Benchmark Under Scale-Aligned Coordinates ($N = 2,844$)}
+\label{tab:bench_aligned}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccccc@{}}
+\toprule
+\textbf{Model (39D)} & \textbf{CV MAE} & \textbf{Test MAE} & \textbf{RMSE} & $\mathbf{R^2}$ & \textbf{Frame MAE/RMSE} \\
+\midrule
+Ridge & 8.545 & 8.589 & 16.726 & 0.592 & 50.99 / 70.03 \\
+SVR-RBF & 5.876 & 5.647 & 14.110 & 0.710 & 36.24 / 58.95 \\
+RF & 6.180 & 6.066 & 14.195 & 0.706 & 37.80 / 55.50 \\
+HGB-Poi & \textbf{5.586} & 5.635 & 14.269 & 0.703 & 35.68 / 56.12 \\
+RF-Log1p & 5.764 & 5.603 & 14.429 & 0.696 & 36.57 / 60.44 \\
+\textbf{Ensemble} & 5.594 & \textbf{5.584} & \textbf{13.919} & \textbf{0.717} & \textbf{35.21 / 55.37} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.76\textwidth]{assets/fig2_model_benchmark.png}
+\caption{Hold-out model comparison over 39 augmented descriptors: (a) test MAE and five-fold CV SD across unscaled and aligned splits; (b) tail-error RMSE and $R^2$ behavior across model families.}
+\label{fig:benchmark}
+\end{figure*}
+
+\subsection{Risk Classification and Multi-Agent Escalation}
+Table~\ref{tab:confusion} and Fig.~\ref{fig:conf_ablation}(a) detail categorical safety accuracy. Unscaled classification hits $94.73\%$ accuracy ($0.783$ Macro F1), achieving $93.9\%$ Red-tier recall (417 of 444 emergency patches) with one Red-to-Green miss. Under coordinate alignment, accuracy reads $87.41\%$ as empty zones drop to $20.85\%$, while Yellow recall rises from $40.9\%$ to $60.5\%$ ($0.780$ Macro F1).
+
+Across 316 test frames, 160 hold ground-truth adjacent Red bottlenecks. Algorithm~\ref{alg:coordinator} yields $87.5\%$ critical frame recall and $70.0\%$ precision ($0.778$ F1) on unscaled outputs. Under coordinate alignment, false escalations fall from 60 to 18 frames, raising critical precision to $87.2\%$ ($123$ true positives, $37$ missed, $0.817$ F1). Four-neighbor and eight-neighbor topologies return identical counts because street congestion clusters continuously.
+
+\begin{table}[t]
+\centering
+\caption{Hold-Out Risk Classification Breakdown ($N = 2,844$ Patches)}
+\label{tab:confusion}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}l c c c c c c@{}}
+\toprule
+\textbf{Tier (Support)} & \textbf{Pred G} & \textbf{Pred Y} & \textbf{Pred R} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{Unscaled Stored Split (Overall Acc: 94.73\%, Macro F1: 0.783)}} \\
+Green (2,246) & \textbf{2,214} & 18 & 14 & 99.3\% & 98.6\% & 0.989 \\
+Yellow (154) & 15 & \textbf{63} & 76 & 58.9\% & 40.9\% & 0.483 \\
+Red (444) & 1 & 26 & \textbf{417} & 82.2\% & \textbf{93.9\%} & 0.877 \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{Scale-Aligned Sensitivity Split (Overall Acc: 87.41\%, Macro F1: 0.780)}} \\
+Green (1,956) & \textbf{1,866} & 80 & 10 & 95.4\% & 95.4\% & 0.954 \\
+Yellow (413) & 82 & \textbf{250} & 81 & 58.7\% & 60.5\% & 0.596 \\
+Red (475) & 9 & 96 & \textbf{370} & 80.3\% & 77.9\% & 0.791 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Modality Ablation and Coordinate Sensitivity}
+Table~\ref{tab:ablation} and Fig.~\ref{fig:conf_ablation}(b) separate visual cues from spatial priors. On unscaled splits, single descriptor families reach $R^2$ between $0.112$ and $0.271$, while two spatial coordinates reach $R^2 = 0.523$ by guessing zeros in Row 2 and Column 2. Under two-fold coordinate alignment, spatial coordinates drop to $R^2 = 0.342$ (MAE $9.777$), whereas pure visual cues (29 descriptors) jump from MAE $9.711$ ($R^2 = 0.533$) to MAE $5.797$ ($R^2 = 0.713$, Macro F1 $0.758$). Fusing both sets brings MAE to $5.584$ and RMSE to $13.919$.
+
+\begin{table}[t]
+\centering
+\caption{Feature Modality Ablation on Hold-Out Test Split ($N = 2,844$)}
+\label{tab:ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\renewcommand{\arraystretch}{0.96}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccccc@{}}
+\toprule
+\textbf{Feature Subset} & \textbf{Dims} & \textbf{MAE} & \textbf{RMSE} & $\mathbf{R^2}$ & \mbox{\textbf{Macro F1}} \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Unscaled Stored Corpus Evaluation}} \\
+Intensity Only & 5 & 16.829 & 35.435 & 0.112 & 0.407 \\
+Canny Only & 2 & 14.543 & 33.682 & 0.198 & 0.497 \\
+Uniform LBP & 12 & 14.322 & 33.597 & 0.202 & 0.492 \\
+HOG Only & 10 & 13.385 & 32.099 & 0.271 & 0.510 \\
+Spatial Coords & 2 & 8.560 & 25.983 & 0.523 & 0.605 \\
+Visual Only & 29 & 9.711 & 25.709 & 0.533 & 0.623 \\
+Core Features & 31 & 5.984 & 18.933 & 0.747 & 0.783 \\
+Augmented Set & 39 & 6.010 & 18.656 & 0.754 & 0.783 \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Scale-Aligned Sensitivity Evaluation (2x Point Coordinates)}} \\
+Spatial Coords & 2 & 9.777 & 21.241 & 0.342 & 0.523 \\
+Visual Only & 29 & 5.797 & 14.039 & 0.713 & 0.758 \\
+Core Features & 31 & 5.539 & 13.920 & 0.717 & 0.780 \\
+Augmented Set & 39 & 5.584 & 13.919 & 0.717 & 0.780 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.76\textwidth]{assets/fig3_confusion_and_ablation.png}
+\caption{Safety classification and ablation findings: (a) champion confusion matrix ($94.7\%$ accuracy, $93.9\%$ Red recall); (b) visual versus spatial $R^2$ shifts across unscaled and scale-aligned evaluation.}
+\label{fig:conf_ablation}
+\end{figure*}
+
+\subsection{Explainability Drivers and CPU Execution Latency}
+TreeSHAP scores across 500 hold-out patches mirror the ablation reversal. Unscaled explanations place column ($9.147$) and row ($4.161$) tags beside perspective HOG ($6.583$). Once scale-aligned (Fig.~\ref{fig:shap_lat}(a)), HOG-edge synergy leads clearly ($11.046$), above Canny edge gradient ($3.196$) and LBP energy ($1.596$), pushing zone row to sixth ($0.971$). In Fig.~\ref{fig:shap_lat}(b), auditing a dense Red patch (69 true heads, $47.5$ predicted above $13.67$ baseline) shows HOG-edge synergy ($+37.6$) and edge gradient ($+7.3$) driving the emergency alert.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.76\textwidth]{assets/fig4_shap_explainability.png}
+\caption{TreeSHAP feature attribution over 500 scale-aligned test patches: (a) global mean absolute SHAP impact led by HOG-edge synergy and edge gradients; (b) local directional attribution for one Red-tier sample (69 true, 47.5 predicted).}
+\label{fig:shap_lat}
+\end{figure*}
+
+Table~\ref{tab:latency} measures CPU runtime across nine zones. Pure Python HOG ($257.94$ ms) and LBP ($225.96$ ms) account for most of the $638.93$ ms feature extraction cost. Small-batch worker dispatch slows nine-zone ensemble prediction to $195.53$ ms ($70.24$ ms single patch vs. $0.038$ ms batched), whereas standalone HGB-Poisson executes in $3.44$ ms. Total unoptimized single-CPU polling runs at $834.61$ ms ($1.2$ Hz) nominally and $886.80$ ms with an active-zone SHAP audit.
+
+\begin{table}[t]
+\centering
+\caption{Measured CPU Execution Latency Profile ($1536 \times 2048$ Frame)}
+\label{tab:latency}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}l c c@{}}
+\toprule
+\textbf{Pipeline Stage} & \textbf{Per Zone (ms)} & \textbf{Frame (ms)} \\
+\midrule
+Grid Slicing ($3 \times 3$) & 0.003 & 0.031 \\
+Grayscale \& $256 \times 256$ Resize & 1.881 & 16.929 \\
+HOG Histogram Extraction & 28.660 & 257.939 \\
+Canny \& Sobel Gradient & 6.634 & 59.704 \\
+Uniform LBP, Entropy, Energy & 25.106 & 225.955 \\
+Intensity Moments & 8.708 & 78.372 \\
+Voting Ensemble (9-Zone Batch) & 21.725 & 195.526 \\
+Multi-Agent Graph Routing & 0.017 & 0.156 \\
+\midrule
+\textbf{Nominal Frame Total (No SHAP)} & \textbf{92.73} & \textbf{834.61 (1.2 Hz)} \\
+Active-Zone TreeSHAP Audit (1 Zone) & 52.189 & 52.189 \\
+\textbf{Active Alert Frame Total} & -- & \textbf{886.80} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\section{Limitations, Ethics, and Future Scope}
+Equal-pixel grid cuts ignore physical ground perspective; upper horizon patches cover larger floor areas than foreground cells, making thresholds reflect pixel crowding rather than calibrated persons per square meter. Single-frame processing omits pedestrian speed and flow heading. Under heavy occlusion past 500 people per frame, edge density and texture cues saturate below deep dilated CNN accuracy. Unoptimized $1.2$ Hz CPU polling fits periodic monitoring rather than fast robot obstacle avoidance unless descriptors vectorize natively alongside standalone HGB-Poisson inference.
+
+Classical gradient and edge descriptors preserve privacy by extracting zero facial geometry, biometric markers, or identity tracks. TreeSHAP waterfall audits keep emergency alerts framed as interpretable operator guidance. Future work will incorporate homography calibration for metric density cutoffs, short-window optical flow for approaching surges, and vectorized C++ extraction loops.
+
+\section{Conclusion}
+Classical visual descriptors coupled with Poisson gradient boosting, log-transformed bagging, and graph coordination form an interpretable CPU pipeline for localized crowd alerts. Empirical tests quantify this trade-off. Across 2,844 ShanghaiTech Part B patches, the 39-feature Voting Ensemble achieves $6.010$ MAE, $R^2 = 0.754$, and $93.9\%$ Red-tier recall on the unmodified benchmark. Correcting a two-fold annotation scale mismatch cuts ensemble RMSE down to $13.919$, lowers full-frame error to $35.21$ MAE, and proves that pure visual features explain $71.3\%$ of localized density variance without spatial tags. HOG-edge synergy dominates local explanations while adjacency coordination flags multi-zone blockages at $87.2\%$ precision.
+
+\section*{Acknowledgment}
+The author thanks the School of Computer Science and Engineering at Lovely Professional University for computing support, and acknowledges the ShanghaiTech dataset creators alongside the scikit-learn, scikit-image, OpenCV, and SHAP maintainers.
+
+\begin{thebibliography}{25}
+
+\bibitem{helbing2000panic}
+D. Helbing, I. Farkas, and T. Vicsek, ``Simulating dynamical features of escape panic,'' \textit{Nature}, vol. 407, no. 6803, pp. 487--490, Sep. 2000.
+
+\bibitem{chen2017socially}
+Y. F. Chen, M. Everett, M. Liu, and J. P. How, ``Socially aware motion planning with deep reinforcement learning,'' in \textit{Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS)}, Sep. 2017, pp. 1343--1350.
+
+\bibitem{zhang2016mcnn}
+Y. Zhang, D. Zhou, S. Chen, S. Gao, and Y. Ma, ``Single-image crowd counting via multi-column convolutional neural network,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jun. 2016, pp. 589--597.
+
+\bibitem{sindagi2018survey}
+V. A. Sindagi and V. M. Patel, ``A survey of recent advances in CNN-based single image crowd counting and density estimation,'' \textit{Pattern Recognit. Lett.}, vol. 107, pp. 3--16, May 2018.
+
+\bibitem{sam2017switch}
+D. B. Sam, S. Surya, and R. V. Babu, ``Switching convolutional neural network for crowd counting,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jul. 2017, pp. 5744--5752.
+
+\bibitem{li2018csrnet}
+Y. Li, X. Zhang, and D. Chen, ``CSRNet: Dilated convolutional neural networks for understanding the highly congested scenes,'' in \textit{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jun. 2018, pp. 1091--1100.
+
+\bibitem{chan2008privacy}
+A. B. Chan, Z.-S. J. Liang, and N. Vasconcelos, ``Privacy preserving crowd monitoring: Counting people without people models or tracking,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jun. 2008, pp. 1--7.
+
+\bibitem{lempitsky2010learning}
+V. Lempitsky and A. Zisserman, ``Learning to count objects in images,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 23, 2010, pp. 1324--1332.
+
+\bibitem{chen2012feature}
+K. Chen, C. C. Loy, S. Gong, and T. Xiang, ``Feature mining for localised crowd counting,'' in \textit{Proc. Brit. Mach. Vis. Conf. (BMVC)}, Sep. 2012, pp. 21.1--21.11.
+
+\bibitem{idrees2013multisource}
+H. Idrees, I. Saleemi, C. Seibert, and M. Shah, ``Multi-source multi-scale counting in extremely dense crowd images,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jun. 2013, pp. 2547--2554.
+
+\bibitem{loy2013crowd}
+C. C. Loy, K. Chen, S. Gong, and T. Xiang, ``Crowd counting and profiling: Methodology and evaluation,'' in \textit{Modeling, Simulation and Visual Analysis of Crowds}, S. Ali, K. Nishino, D. Manocha, and M. Shah, Eds. New York, NY, USA: Springer, 2013, pp. 347--382.
+
+\bibitem{dalal2005hog}
+N. Dalal and B. Triggs, ``Histograms of oriented gradients for human detection,'' in \textit{Proc. IEEE Comput. Soc. Conf. Comput. Vis. Pattern Recognit. (CVPR)}, vol. 1, Jun. 2005, pp. 886--893.
+
+\bibitem{canny1986edge}
+J. Canny, ``A computational approach to edge detection,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. PAMI-8, no. 6, pp. 679--698, Nov. 1986.
+
+\bibitem{ojala2002lbp}
+T. Ojala, M. Pietikainen, and T. Maenpaa, ``Multiresolution gray-scale and rotation invariant texture classification with local binary patterns,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 24, no. 7, pp. 971--987, Jul. 2002.
+
+\bibitem{zhang2015cross}
+C. Zhang, H. Li, X. Wang, and X. Yang, ``Cross-scene crowd counting via deep convolutional neural networks,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Jun. 2015, pp. 833--841.
+
+\bibitem{ribeiro2016lime}
+M. T. Ribeiro, S. Singh, and C. Guestrin, ``Why should I trust you?: Explaining the predictions of any classifier,'' in \textit{Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discov. Data Min. (KDD)}, Aug. 2016, pp. 1135--1144.
+
+\bibitem{lundberg2017shap}
+S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017, pp. 4765--4774.
+
+\bibitem{lundberg2020treeshap}
+S. M. Lundberg \textit{et al.}, ``From local explanations to global understanding with explainable AI for trees,'' \textit{Nature Mach. Intell.}, vol. 2, no. 1, pp. 56--67, Jan. 2020.
+
+\bibitem{wooldridge2009mas}
+M. Wooldridge, \textit{An Introduction to MultiAgent Systems}, 2nd ed. Hoboken, NJ, USA: Wiley, 2009.
+
+\bibitem{pedregosa2011scikit}
+F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, Oct. 2011.
+
+\bibitem{hoerl1970ridge}
+A. E. Hoerl and R. W. Kennard, ``Ridge regression: Biased estimation for nonorthogonal problems,'' \textit{Technometrics}, vol. 12, no. 1, pp. 55--67, Feb. 1970.
+
+\bibitem{smola2004svr}
+A. J. Smola and B. Scholkopf, ``A tutorial on support vector regression,'' \textit{Statist. Comput.}, vol. 14, no. 3, pp. 199--222, Aug. 2004.
+
+\bibitem{breiman2001rf}
+L. Breiman, ``Random forests,'' \textit{Mach. Learn.}, vol. 45, no. 1, pp. 5--32, Oct. 2001.
+
+\bibitem{friedman2001gbm}
+J. H. Friedman, ``Greedy function approximation: A gradient boosting machine,'' \textit{Ann. Statist.}, vol. 29, no. 5, pp. 1189--1232, Oct. 2001.
+
+\bibitem{ke2017lightgbm}
+G. Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017, pp. 3149--3157.
+
+\end{thebibliography}
+
+\end{document}
